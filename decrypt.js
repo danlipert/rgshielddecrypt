@@ -199,6 +199,10 @@ async function tryDecrypt(req, vk, keyIndex) {
   }
 }
 
+// ── Exports (used by tests) ───────────────────────────────────────────────────
+
+module.exports = { decodeViewingKey, extractShieldRequests, tryDecrypt };
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -263,4 +267,6 @@ async function main() {
   }
 }
 
-main().catch(err => { console.error(err.message ?? err); process.exit(1); });
+if (require.main === module) {
+  main().catch(err => { console.error(err.message ?? err); process.exit(1); });
+}
