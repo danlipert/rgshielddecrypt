@@ -12,6 +12,7 @@ const { getSharedSymmetricKey, getPublicViewingKey } = require(`${RGUARD}/utils/
 const { AES } = require(`${RGUARD}/utils/encryption/aes.js`);
 const { ByteUtils, ByteLength } = require(`${RGUARD}/utils/bytes.js`);
 const { WalletNode, deriveNodes } = require(`${RGUARD}/key-derivation/wallet-node.js`);
+const { encodeAddress, decodeAddress } = require(`${RGUARD}/key-derivation/bech32.js`);
 const { initCurve25519Promise } = require(`${RGUARD}/utils/scalar-multiply.js`);
 const ed25519 = require(path.join(__dirname, 'node_modules/@noble/ed25519/lib/index.js'));
 const { bytesToHex } = ed25519;
@@ -25,6 +26,9 @@ const ifaceRelay  = new ethers.Interface(ABIRelayAdapt);
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
 const TEST_MNEMONIC = 'yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow';
+const TEST_VIEWING_KEY_HEX = '82a57670726976d94039393730326365306439313333656233303366383161393863313263393632623735313063323863356162363362356263393061303937343862336662363132a473707562d94061623837626336393765613033653330353862626236646364333738303565326164326333383336323964646635643664646438646533633233666138633165';
+const TEST_0ZK_ADDRESS = '0zk1qyfl0zxgct2x098cnfvhq342ql9cz294hjwjvlcxf0fppl4plg99prv7j6fe3z53lukmmje66njfyyextfeepqae6vzaxgjykklxcl4n7737ge8kg58g6mwsxd2';
+const TEST_EVM_ADDRESS = '0xA27DF20E6579aC472481F0Ea918165d24bFb713b';
 
 // Populated in the top-level before() hook once async key derivation is done
 let walletFixture; // { vpriv, spub, hex }
@@ -213,5 +217,56 @@ describe('tryDecrypt', () => {
     console.log = origLog;
 
     assert.equal(result, random);
+  });
+});
+
+// ── 0zk address encode/decode ────────────────────────────────────────────────
+
+describe('0zk address derivation', () => {
+  test('derives and decodes ETH mainnet address from all-yellow mnemonic keys', async () => {
+    const vpub = await getPublicViewingKey(Buffer.from(walletFixture.vpriv, 'hex'));
+    const masterPublicKey = ByteUtils.hexToBigInt(walletFixture.spub);
+
+    const address = encodeAddress({
+      masterPublicKey,
+      viewingPublicKey: vpub,
+      chain: { type: 1, id: 1 },
+    });
+    const decoded = decodeAddress(address);
+
+    assert.equal(decoded.masterPublicKey, masterPublicKey);
+    assert.deepEqual(Array.from(decoded.viewingPublicKey), Array.from(vpub));
+    assert.equal(decoded.version, 1);
+    assert.deepEqual(decoded.chain, { type: 1, id: 1 });
+  });
+});
+
+describe('known all-yellow wallet fixtures', () => {
+  test('provided viewing key does not match provided all-chains 0zk address master key', async () => {
+    const vk = decodeViewingKey(TEST_VIEWING_KEY_HEX);
+    const viewingPublicKey = await getPublicViewingKey(Buffer.from(vk.vpriv, 'hex'));
+    const masterPublicKey = ByteUtils.hexToBigInt(vk.spub);
+
+    const derivedAddress = encodeAddress({
+      masterPublicKey,
+      viewingPublicKey,
+      chain: undefined,
+    });
+    const decodedDerived = decodeAddress(derivedAddress);
+    const decodedProvided = decodeAddress(TEST_0ZK_ADDRESS);
+
+    // Same viewing key component, but different master public key component.
+    assert.notEqual(derivedAddress, TEST_0ZK_ADDRESS);
+    assert.deepEqual(
+      Array.from(decodedProvided.viewingPublicKey),
+      Array.from(viewingPublicKey),
+    );
+    assert.equal(decodedDerived.masterPublicKey, masterPublicKey);
+    assert.notEqual(decodedProvided.masterPublicKey, masterPublicKey);
+  });
+
+  test('all-yellow mnemonic derives the provided EVM address at index 0', () => {
+    const wallet = ethers.HDNodeWallet.fromPhrase(TEST_MNEMONIC);
+    assert.equal(wallet.address, TEST_EVM_ADDRESS);
   });
 });
